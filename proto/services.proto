@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package services;
+
+// Unary RPC: client sends one payment request, server returns one payment response.
+service PaymentService {
+  rpc ProcessPayment(PaymentRequest) returns (PaymentResponse);
+}
+
+// Server streaming RPC: client sends one request, server returns many transaction responses.
+service TransactionService {
+  rpc GetTransactionHistory(TransactionRequest) returns (stream TransactionResponse);
+}
+
+// Bi-directional streaming RPC: client and server both send streams of chat messages.
+service ChatService {
+  rpc Chat(stream ChatMessage) returns (stream ChatMessage);
+}
+
+message PaymentRequest {
+  string user_id = 1;
+  double amount = 2;
+}
+
+message PaymentResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message TransactionRequest {
+  string user_id = 1;
+}
+
+message TransactionResponse {
+  string transaction_id = 1;
+  double amount = 2;
+  string timestamp = 3;
+}
+
+message ChatMessage {
+  string user_id = 1;
+  string message = 2;
+}
