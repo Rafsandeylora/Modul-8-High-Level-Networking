@@ -7,10 +7,12 @@ pub mod services {
     tonic::include_proto!("services");
 }
 
+use services::chat_service_server::{ChatService, ChatServiceServer};
 use services::payment_service_server::{PaymentService, PaymentServiceServer};
 use services::transaction_service_server::{TransactionService, TransactionServiceServer};
 use services::{
-    PaymentRequest, PaymentResponse, TransactionRequest, TransactionResponse,
+    ChatMessage, PaymentRequest, PaymentResponse, TransactionRequest,
+    TransactionResponse,
 };
 
 #[derive(Default)]
@@ -86,18 +88,63 @@ impl TransactionService for MyTransactionService {
     }
 }
 
+#[derive(Default)]
+pub struct MyChatService {}
+
+#[tonic::async_trait]
+impl ChatService for MyChatService {
+    type ChatStream = ReceiverStream<Result<ChatMessage, Status>>;
+
+    async fn chat(
+        &self,
+        request: Request<tonic::Streaming<ChatMessage>>,
+    ) -> Result<Response<Self::ChatStream>, Status> {
+        let mut inbound = request.into_inner();
+        let (tx, rx) = mpsc::channel(10);
+
+        tokio::spawn(async move {
+            while let Some(message) = inbound.message().await.unwrap_or_else(|error| {
+                eprintln!("Error while receiving chat message: {}", error);
+                None
+            }) {
+                println!(
+                    "Received chat message from {}: {}",
+                    message.user_id, message.message
+                );
+
+                let reply = ChatMessage {
+                    user_id: "server".to_string(),
+                    message: format!(
+                        "Server received your message, {}: {}",
+                        message.user_id, message.message
+                    ),
+                };
+
+                if tx.send(Ok(reply)).await.is_err() {
+                    eprintln!("Client disconnected from chat stream.");
+                    break;
+                }
+            }
+        });
+
+        Ok(Response::new(ReceiverStream::new(rx)))
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = "[::1]:50051".parse()?;
 
     let payment_service = MyPaymentService::default();
     let transaction_service = MyTransactionService::default();
+    let chat_service = MyChatService::default();
 
     println!("gRPC server listening on {}", addr);
 
     Server::builder()
         .add_service(PaymentServiceServer::new(payment_service))
         .add_service(TransactionServiceServer::new(transaction_service))
+        .add_service(ChatServiceServer::new(chat_service))
         .serve(addr)
         .await?;
 
